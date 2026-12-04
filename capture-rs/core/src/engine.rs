@@ -833,8 +833,10 @@ impl<P: Platform> Engine<P> {
         };
         let (project, project_by) = self.current_project.clone().unwrap_or_default();
         let mut target = VoiceTarget { session, project, project_by, ..Default::default() };
-        if let Some(front) = self.platform.front(&is_excluded) {
-            if !is_excluded(front.app_id.as_deref(), &front.app_name) {
+        let titles = self.config.exclude_titles.clone();
+        if let Some(mut front) = self.platform.front(&is_excluded) {
+            let private_title = Exclusion::mark_private_titles(&mut front, &titles);
+            if !private_title && !is_excluded(front.app_id.as_deref(), &front.app_name) {
                 let title = self.platform.ui_title(&front).or_else(|| front.window.as_ref().and_then(|w| w.name.clone()));
                 target.app = front.app_name.clone();
                 target.bundle = front.app_id.clone().unwrap_or_default();
@@ -897,7 +899,9 @@ impl<P: Platform> Engine<P> {
         let is_excluded = move |id: Option<&str>, name: &str| {
             (id.is_some() && id == own.as_deref()) || Exclusion::is_excluded(id, Some(name), &user)
         };
-        let Some(front) = self.platform.front(&is_excluded) else { return self.skip(Skip::NoWindow, now, false) };
+        let Some(mut front) = self.platform.front(&is_excluded) else { return self.skip(Skip::NoWindow, now, false) };
+        // A bank, payment or password page (by its window title) counts as a never-record app.
+        let private_title = Exclusion::mark_private_titles(&mut front, &self.config.exclude_titles);
         // The lock screen in front: its gap says "locked".
         let locked = is_lock_screen(front.app_id.as_deref(), &front.app_name);
         if front.overlay {
@@ -913,7 +917,7 @@ impl<P: Platform> Engine<P> {
         let mut targets: Vec<Target> = vec![];
         let mut front_skip = None;
         let mut front_pick = None;
-        if is_excluded(front.app_id.as_deref(), &front.app_name) {
+        if private_title || is_excluded(front.app_id.as_deref(), &front.app_name) {
             front_skip = Some(Skip::PrivateApp); // nothing read
         } else if let Some(window) = front.window.clone() {
             if let Some(pick) = Membership::pick(&window, &picks) {
@@ -978,7 +982,9 @@ impl<P: Platform> Engine<P> {
             return None;
         }
         let mut under = self.platform.pointer_front(&window, front, is_excluded)?;
-        if is_excluded(under.app_id.as_deref(), &under.app_name) {
+        if is_excluded(under.app_id.as_deref(), &under.app_name)
+            || Exclusion::is_private_title(window.name.as_deref(), &self.config.exclude_titles)
+        {
             return None;
         }
         under.pointer = true;
@@ -990,6 +996,14 @@ impl<P: Platform> Engine<P> {
     /// project and window (the pointer's never touch the project state).
     fn read(&mut self, target: &Target, now: SystemTime) -> Result<Option<Noticed>, Skip> {
         let (front, window, pointer) = (&target.front, &target.window, target.front.pointer);
+        // The title the accessibility API gives, or the page's address, can name a bank the window title hid:
+        // checked before any text is read.
+        let title = self.platform.ui_title(front).or_else(|| window.name.clone()).unwrap_or_default();
+        let location = Location::clean(self.platform.location(front).as_deref());
+        let titles = &self.config.exclude_titles;
+        if Exclusion::is_private_title(Some(&title), titles) || Exclusion::is_private_title(Some(&location), titles) {
+            return Err(Skip::PrivateApp);
+        }
         let ui = self.platform.ui_text(front);
         let source = UiText::choose(ui.is_some(), ui.as_deref().unwrap_or(""));
         let mut text = ui.unwrap_or_default();
@@ -1011,8 +1025,6 @@ impl<P: Platform> Engine<P> {
                 }
             }
         }
-        let title = self.platform.ui_title(front).or_else(|| window.name.clone()).unwrap_or_default();
-        let location = Location::clean(self.platform.location(front).as_deref());
         let stamp = clock::iso(now);
         let mut event = Event {
             t: stamp.clone(),

@@ -85,6 +85,11 @@ files. Build script `capture/build.sh` → `capture/build/Context Capsule.app`
   private apps — bundle ids containing `1password`, `bitwarden`, `keychain`,
   `lastpass`, `dashlane`, `signal`, `whatsapp`, plus a user list in
   `~/.context-capsule/config.json` → `{"exclude_apps": ["com.example.app"]}`.
+  Windows and Linux also never record a window whose **title** (the window's, the accessibility
+  title or the page address) names a bank, a payment service or a password page (`Exclusion::BUILT_IN_TITLES`:
+  NetBanking, HDFC Bank, ICICI Bank, SBI, PayPal, Password Manager…, any case, anywhere in the title), plus the
+  user's own words in `{"exclude_titles": ["Zerodha Kite"]}`. Such a window is treated like a never-record app:
+  nothing is read from it, it is painted out before OCR, and the mouse over it reads nothing.
 - **Images are not kept.** Only text is written.
 - Redact before writing: strings that look like API keys / tokens
   (`sk-…`, `ghp_…`, `xox[bp]-…`, `AKIA…`, long hex/base64 > 32 chars), and
