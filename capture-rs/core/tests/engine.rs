@@ -373,8 +373,14 @@ fn tick_prefers_accessibility_text() {
 #[test]
 fn skips_write_nothing() {
     type Setup = fn(&mut Rig);
-    let cases: [(&str, Setup, Skip); 7] = [
+    let cases: [(&str, Setup, Skip); 10] = [
         ("private", |r| r.p().front.as_mut().unwrap().app_name = "1Password".into(), Skip::PrivateApp),
+        ("bank-title", |r| {
+            let f = r.p().front.as_mut().unwrap();
+            f.window.as_mut().unwrap().name = Some("Welcome to HDFC Bank NetBanking - Google Chrome".into());
+        }, Skip::PrivateApp),
+        ("bank-uia-title", |r| r.p().ui_title = Some("ICICI Bank - Personal Login".into()), Skip::PrivateApp),
+        ("password-page", |r| r.p().ui_title = Some("Google Password Manager".into()), Skip::PrivateApp),
         ("own", |r| r.p().front.as_mut().unwrap().app_id = Some("context-capsule.exe".into()), Skip::PrivateApp),
         ("overlay", |r| r.p().front.as_mut().unwrap().overlay = true, Skip::Overlay),
         ("stale", |r| { let t = r.now(); r.p().frame.as_mut().unwrap().arrived = t - Duration::from_secs(5); }, Skip::WaitingFrame),
@@ -448,6 +454,18 @@ fn same_sample_extends() {
     r.engine.tick();
     assert_eq!(r.events(&id).len(), 2);
     assert_eq!(r.state()["events"], 2);
+}
+
+#[test]
+fn user_exclude_titles_from_config() {
+    let mut r = Rig::new("config-titles");
+    std::fs::write(r.root.join("config.json"), r#"{"exclude_titles": ["Zerodha Kite"]}"#).unwrap();
+    r.scene();
+    r.p().ui_title = Some("Positions / Zerodha Kite".into());
+    let id = r.record();
+    r.engine.tick();
+    assert!(r.events(&id).is_empty());
+    assert_eq!(r.engine.last_skip(), Some(Skip::PrivateApp));
 }
 
 #[test]
